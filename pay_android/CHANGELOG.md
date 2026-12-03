@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.0.1 (2026-12-03)
+
+Compatibility fix related to an API that has been sunsetted on the latest version of the Google Pay library.
+
+### Fixes
+* ([#345](https://github.com/google-pay/flutter-plugin/pull/345)) Remove the retired `AutoResolveHelper.resolveTask` method from the Android native domain.
+
 ## 4.0.0 (2026-11-03)
 ### ⚠ BREAKING CHANGE
 
