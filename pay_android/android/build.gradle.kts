@@ -67,7 +67,7 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.google.android.gms:play-services-wallet:19.5.0")
+    implementation("com.google.android.gms:play-services-wallet:20.0.0")
 
     testImplementation("androidx.test.ext:truth:1.7.0")
     testImplementation("androidx.test.ext:junit:1.3.0")

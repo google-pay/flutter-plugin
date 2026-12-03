@@ -18,8 +18,10 @@ package io.flutter.plugins.pay_android
 
 import android.app.Activity
 import android.content.Intent
+import android.content.IntentSender
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.ResolvableApiException
 import com.google.android.gms.wallet.AutoResolveHelper
 import com.google.android.gms.wallet.IsReadyToPayRequest
 import com.google.android.gms.wallet.PaymentData
@@ -188,9 +190,41 @@ class GooglePayHandler(private val activity: Activity) : PluginRegistry.Activity
 
         val client = paymentClientForProfile(paymentProfile)
         val ldpRequest = PaymentDataRequest.fromJson(paymentProfile.toString())
-        AutoResolveHelper.resolveTask(
-            client.loadPaymentData(ldpRequest), activity, LOAD_PAYMENT_DATA_REQUEST_CODE
-        )
+        client.loadPaymentData(ldpRequest).addOnCompleteListener { task ->
+            if (activity.isFinishing || activity.isDestroyed) {
+                return@addOnCompleteListener
+            }
+
+            if (task.isSuccessful) {
+                handlePaymentSuccess(task.result)
+                return@addOnCompleteListener
+            }
+
+            when (val exception = task.exception) {
+                is ResolvableApiException -> {
+                    try {
+                        exception.startResolutionForResult(
+                            activity, LOAD_PAYMENT_DATA_REQUEST_CODE
+                        )
+                    } catch (sendException: IntentSender.SendIntentException) {
+                        handleError(
+                            CommonStatusCodes.INTERNAL_ERROR,
+                            sendException.message ?: "Failed to start payment resolution."
+                        )
+                    }
+                }
+
+                is ApiException -> handleError(
+                    exception.statusCode,
+                    exception.status.statusMessage ?: exception.message ?: ""
+                )
+
+                else -> handleError(
+                    CommonStatusCodes.INTERNAL_ERROR,
+                    exception?.message ?: "Unexpected error loading payment data."
+                )
+            }
+        }
     }
 
     override fun onActivityResult(
@@ -217,9 +251,11 @@ class GooglePayHandler(private val activity: Activity) : PluginRegistry.Activity
                 }
 
                 AutoResolveHelper.RESULT_ERROR -> {
-                    AutoResolveHelper.getStatusFromIntent(data)?.let { status ->
-                        handleError(status.statusCode, status.statusMessage!!)
-                    }
+                    val status = AutoResolveHelper.getStatusFromIntent(data)
+                    handleError(
+                        status?.statusCode ?: CommonStatusCodes.INTERNAL_ERROR,
+                        status?.statusMessage ?: ""
+                    )
                     true
                 }
 

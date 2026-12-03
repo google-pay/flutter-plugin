@@ -20,12 +20,18 @@ import android.app.Activity
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.common.api.Status
+import com.google.android.gms.tasks.OnCompleteListener
 import com.google.android.gms.tasks.Task
-import com.google.android.gms.wallet.AutoResolvableResult
-import com.google.android.gms.wallet.AutoResolveHelper
+import com.google.android.gms.wallet.PaymentData
+import com.google.android.gms.wallet.PaymentDataRequest
 import com.google.android.gms.wallet.PaymentsClient
 import com.google.android.gms.wallet.Wallet
 import com.google.common.truth.Truth.assertThat
+import io.flutter.plugin.common.EventChannel.EventSink
 import io.flutter.plugin.common.MethodChannel
 import org.junit.After
 import org.junit.Before
@@ -33,16 +39,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.MockedStatic
 import org.mockito.Mockito.any
-import org.mockito.Mockito.anyInt
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockStatic
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 
 
 @RunWith(AndroidJUnit4::class)
 class GooglePayHandlerTest {
-
-    abstract class AutoResolvableTask : Task<AutoResolvableResult>()
 
     private val basicPaymentProfile = "{environment: 'TEST', transactionInfo: {}}"
     private val finalPaymentProfile =
@@ -62,7 +66,8 @@ class GooglePayHandlerTest {
     private lateinit var mockedPackageManager: PackageManager
     private lateinit var mockedPackageInfo: PackageInfo
     private lateinit var mockedResult: MethodChannel.Result
-    private lateinit var mockedResolveHelper: MockedStatic<AutoResolveHelper>
+    private lateinit var mockedPaymentsClient: PaymentsClient
+    private lateinit var mockedLoadPaymentDataTask: Task<PaymentData>
     private lateinit var mockedWallet: MockedStatic<Wallet>
 
     @Before
@@ -75,6 +80,7 @@ class GooglePayHandlerTest {
         }
     }
 
+    @Suppress("UNCHECKED_CAST")
     private fun initializeMocks() {
         mockedPackageInfo = PackageInfo()
         mockedPackageInfo.versionName = versionName
@@ -87,20 +93,17 @@ class GooglePayHandlerTest {
             )
 
         mockedResult = mock(MethodChannel.Result::class.java)
-
-        mockedResolveHelper = mockStatic(AutoResolveHelper::class.java)
-        mockedResolveHelper.`when`<Any> {
-            AutoResolveHelper.resolveTask(
-                any(AutoResolvableTask::class.java), any(Activity::class.java), anyInt()
-            )
-        }.then { }
+        mockedPaymentsClient = mock(PaymentsClient::class.java)
+        mockedLoadPaymentDataTask = mock(Task::class.java) as Task<PaymentData>
+        `when`(mockedPaymentsClient.loadPaymentData(any(PaymentDataRequest::class.java)))
+            .thenReturn(mockedLoadPaymentDataTask)
 
         mockedWallet = mockStatic(Wallet::class.java)
         mockedWallet.`when`<Any> {
             Wallet.getPaymentsClient(
                 any(Activity::class.java), any(Wallet.WalletOptions::class.java)
             )
-        }.thenReturn(mock(PaymentsClient::class.java))
+        }.thenReturn(mockedPaymentsClient)
     }
 
     @Test
@@ -121,9 +124,49 @@ class GooglePayHandlerTest {
         assertThat(basicLoadPaymentDataCall()).isEqualTo(Unit)
     }
 
+    @Test
+    @Suppress("UNCHECKED_CAST")
+    fun loadPaymentDataStartsResolutionOnResolvableApiException() {
+        val resolvableException = mock(ResolvableApiException::class.java)
+        `when`(mockedLoadPaymentDataTask.isSuccessful).thenReturn(false)
+        `when`(mockedLoadPaymentDataTask.exception).thenReturn(resolvableException)
+        `when`(mockedLoadPaymentDataTask.addOnCompleteListener(any())).thenAnswer { invocation ->
+            val listener = invocation.getArgument<OnCompleteListener<PaymentData>>(0)
+            listener.onComplete(mockedLoadPaymentDataTask)
+            mockedLoadPaymentDataTask
+        }
+
+        basicLoadPaymentDataCall()
+
+        verify(resolvableException).startResolutionForResult(mockedActivity, 991)
+    }
+
+    @Test
+    @Suppress("UNCHECKED_CAST")
+    fun loadPaymentDataReportsApiExceptionToEventSink() {
+        val eventSink = mock(EventSink::class.java)
+        googlePayHandler.setPaymentResultEventSink(eventSink)
+
+        val apiException = ApiException(Status(CommonStatusCodes.DEVELOPER_ERROR, "Invalid request"))
+        `when`(mockedLoadPaymentDataTask.isSuccessful).thenReturn(false)
+        `when`(mockedLoadPaymentDataTask.exception).thenReturn(apiException)
+        `when`(mockedLoadPaymentDataTask.addOnCompleteListener(any())).thenAnswer { invocation ->
+            val listener = invocation.getArgument<OnCompleteListener<PaymentData>>(0)
+            listener.onComplete(mockedLoadPaymentDataTask)
+            mockedLoadPaymentDataTask
+        }
+
+        basicLoadPaymentDataCall()
+
+        verify(eventSink).error(
+            CommonStatusCodes.DEVELOPER_ERROR.toString(),
+            "Invalid request",
+            null
+        )
+    }
+
     @After
     fun cleanUp() {
-        mockedResolveHelper.close()
         mockedWallet.close()
     }
 }
