@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.0.1 (2026-12-03)
+
+Upgrade `pay_android` to `4.0.1`.
+
+### Fixes
+* Retire the `AutoResolveHelper.resolveTask` API, which has been sunsetted on the latest version of the Google Pay library.
+
 ## 4.0.0 (2026-11-03)
 ### ⚠ BREAKING CHANGE
 
